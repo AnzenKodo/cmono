@@ -392,6 +392,6 @@ Axis_3d;
 // ak: Functions
 //=============================================================================
 
-internal uint64_t base_main(void);
+internal int64_t base_main(void);
 
 #endif // BASE_CORE_H

@@ -37,7 +37,7 @@ typedef struct Fs_Walk Fs_Walk;
 struct Fs_Walk
 {
     Fs_Walk_Flags flags;
-    uint8_t memory[800];
+    uint64_t memory[100];
 };
 
 typedef uint32_t Fs_File_Property_Flags;

@@ -463,7 +463,7 @@ global Str8 help_message = str8(
     "ARGUMENTS:\n"
     "   [-- <args>]           Pass remaining arguments to program\n"
 );
-internal uint64_t base_main(void)
+internal int64_t base_main(void)
 {
     Arena *arena = arena_alloc();
     
@@ -858,4 +858,3 @@ internal void build_log_tracef(Log_Level level, const char *format, ...)
     va_end(args);
     arena_scratch_end(scratch);
 }
-

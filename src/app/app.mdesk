@@ -1,2 +1,2 @@
-@embed_file app_font: "./assets/font/font.ttf"
+@embed_file app_font: "./assets/font/ZillaSlab/ZillaSlab-Regular.ttf"
 @embed_file app_logo: "./assets/images/logo.ico"

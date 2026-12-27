@@ -20,7 +20,7 @@
 #include "./app.c"
 #include "./generated/app.meta.c"
 
-internal uint64_t base_main(void)
+internal int64_t base_main(void)
 {
     // ak: application init
     wl_init();
