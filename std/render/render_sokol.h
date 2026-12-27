@@ -36,6 +36,28 @@ struct _Render_Sokol_Window
     Wl_Window             window;
 };
 
+typedef struct _Render_Sokol_Staging_Buf _Render_Sokol_Staging_Buf;
+struct _Render_Sokol_Staging_Buf
+{
+    _Render_Sokol_Staging_Buf *next;
+    sg_buffer                  buf;
+    size_t                     size;
+};
+
+typedef struct _Render_Sokol_Tex_Upload _Render_Sokol_Tex_Upload;
+struct _Render_Sokol_Tex_Upload
+{
+    _Render_Sokol_Tex_Upload *next;
+    sg_image                  image;
+    uint8_t                  *data;
+    size_t                    byte_count;
+    int                       bytes_per_row;
+    int                       dst_x;
+    int                       dst_y;
+    int                       width;
+    int                       height;
+};
+
 typedef struct _Render_Sokol_State _Render_Sokol_State;
 struct _Render_Sokol_State
 {
@@ -55,9 +77,13 @@ struct _Render_Sokol_State
     sg_buffer             inst_buf;
     size_t                inst_buf_size;
 
-    // Staging buffer for sub-image updates
-    sg_buffer             staging_buf;
-    size_t                staging_buf_size;
+    // Staging buffer pool & deferred queue for sub-image updates
+    Arena                     *staging_arena;
+    _Render_Sokol_Staging_Buf *staging_first;
+    _Render_Sokol_Staging_Buf *staging_last;
+    _Render_Sokol_Staging_Buf *staging_next;
+    _Render_Sokol_Tex_Upload  *tex_upload_first;
+    _Render_Sokol_Tex_Upload  *tex_upload_last;
 
     // Free-lists
     _Render_Sokol_Tex_2D  *free_tex2d;
@@ -76,6 +102,7 @@ internal _Render_Sokol_Tex_2D *_render_sokol_tex2d_from_handle(Render_Handle h);
 internal sg_view     _render_sokol_texture_view(sg_image image);
 internal sg_pipeline _render_sokol_make_rect_pipeline(void);
 internal void        _render_sokol_ensure_initialized(void);
+internal void        _render_sokol_flush_tex_uploads(void);
 
 // ak: Global state
 //=============================================================================

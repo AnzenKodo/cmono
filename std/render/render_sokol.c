@@ -304,6 +304,7 @@ internal void render_init(void)
     Arena *arena = arena_alloc();
     _render_sokol_state = arena_push(arena, _Render_Sokol_State, 1);
     _render_sokol_state->arena = arena;
+    _render_sokol_state->staging_arena = arena_alloc();
 }
 
 internal void _render_sokol_ensure_initialized(void)
@@ -369,9 +370,12 @@ internal void render_cleanup(void)
         sg_destroy_pipeline(_render_sokol_state->pip_rect);
         sg_destroy_shader(_render_sokol_state->shd_rect);
         sg_destroy_buffer(_render_sokol_state->inst_buf);
-        if(_render_sokol_state->staging_buf.id != SG_INVALID_ID)
+        for(_Render_Sokol_Staging_Buf *sb = _render_sokol_state->staging_first; sb != NULL; sb = sb->next)
         {
-            sg_destroy_buffer(_render_sokol_state->staging_buf);
+            if(sb->buf.id != SG_INVALID_ID)
+            {
+                sg_destroy_buffer(sb->buf);
+            }
         }
         
         for(_Render_Sokol_Tex_2D *t = _render_sokol_state->free_tex2d; t != NULL; t = t->next)
@@ -386,6 +390,7 @@ internal void render_cleanup(void)
         sg_shutdown();
     }
     
+    arena_free(_render_sokol_state->staging_arena);
     arena_free(_render_sokol_state->arena);
     _render_sokol_state = NULL;
 }
@@ -426,10 +431,15 @@ internal void render_window_unequip(Wl_Window window, Render_Handle window_equip
 
 internal void render_begin_frame(void)
 {
+    if(_render_sokol_state)
+    {
+        _render_sokol_state->staging_next = _render_sokol_state->staging_first;
+    }
 }
 
 internal void render_end_frame(void)
 {
+    _render_sokol_flush_tex_uploads();
     sg_commit();
 }
 
@@ -467,6 +477,8 @@ internal void render_window_submit(Wl_Window window, Render_Handle window_equip,
         .gl           = { .framebuffer = 0 },
     };
     
+    _render_sokol_flush_tex_uploads();
+
     sg_begin_pass(&(sg_pass){
         .action = {
             .colors[0] = {
@@ -715,11 +727,118 @@ internal void render_tex2d_free(Render_Handle handle)
     if(!t) return;
     if(t->view_nearest.id != SG_INVALID_ID) sg_destroy_view(t->view_nearest);
     if(t->view_linear.id  != SG_INVALID_ID) sg_destroy_view(t->view_linear);
-    if(t->image.id        != SG_INVALID_ID) sg_destroy_image(t->image);
+    if(t->image.id != SG_INVALID_ID)
+    {
+        for(_Render_Sokol_Tex_Upload *u = _render_sokol_state->tex_upload_first; u != NULL; u = u->next)
+        {
+            if(u->image.id == t->image.id)
+            {
+                u->image.id = SG_INVALID_ID;
+            }
+        }
+        sg_destroy_image(t->image);
+    }
     if(t->smp_nearest.id  != SG_INVALID_ID) sg_destroy_sampler(t->smp_nearest);
     if(t->smp_linear.id   != SG_INVALID_ID) sg_destroy_sampler(t->smp_linear);
     MemSetZeroStruct(t);
     SLLStackPush(_render_sokol_state->free_tex2d, t);
+}
+
+internal void _render_sokol_flush_tex_uploads(void)
+{
+    if(!_render_sokol_state || !_render_sokol_state->tex_upload_first) return;
+    
+    // ak: calculate total 16-byte-aligned staging bytes across pending uploads
+    // (16-byte alignment satisfies both sg_write_buffer_transient's 4-byte requirement
+    // and sg_copy_buffer_to_image's block-size alignment for all uncompressed formats)
+    size_t total_bytes = 0;
+    for(_Render_Sokol_Tex_Upload *u = _render_sokol_state->tex_upload_first; u != NULL; u = u->next)
+    {
+        if(u->image.id == SG_INVALID_ID) continue;
+        total_bytes += AlignPow2(u->byte_count, 16);
+    }
+    
+    if(total_bytes > 0)
+    {
+        // ak: acquire a staging buffer not yet copied from in this frame
+        _Render_Sokol_Staging_Buf *sb = _render_sokol_state->staging_next;
+        if(sb == NULL)
+        {
+            sb = arena_push(_render_sokol_state->arena, _Render_Sokol_Staging_Buf, 1);
+            SLLQueuePush(_render_sokol_state->staging_first, _render_sokol_state->staging_last, sb);
+        }
+        _render_sokol_state->staging_next = sb->next;
+        
+        // ak: grow staging buffer if needed
+        if(total_bytes > sb->size)
+        {
+            if(sb->buf.id != SG_INVALID_ID)
+            {
+                sg_destroy_buffer(sb->buf);
+            }
+            size_t ns = (total_bytes + MB(1) - 1) & ~(size_t)(MB(1) - 1);
+            sb->size = ns;
+            sb->buf = sg_make_buffer(&(sg_buffer_desc){
+                .size = ns,
+                .usage = {
+                    .staging_buffer  = true,
+                    .write_transient = true,
+                    .copy_src        = true,
+                },
+                .label = "tex_staging",
+            });
+        }
+        
+        // ak: flatten all pending uploads into a contiguous buffer and write once
+        // before issuing any sg_copy_buffer_to_image calls on this staging buffer
+        Arena_Temp tmp = arena_scratch_begin(NULL, 0);
+        uint8_t *flat = arena_push(tmp.arena, uint8_t, total_bytes);
+        size_t off = 0;
+        for(_Render_Sokol_Tex_Upload *u = _render_sokol_state->tex_upload_first; u != NULL; u = u->next)
+        {
+            if(u->image.id == SG_INVALID_ID) continue;
+            mem_copy(flat + off, u->data, u->byte_count);
+            off += AlignPow2(u->byte_count, 16);
+        }
+        
+        sg_write_buffer_transient(&(sg_write_buffer_desc){
+            .src = { .data = (sg_range){ .ptr = flat, .size = total_bytes } },
+            .dst = { .buffer = sb->buf, .offset = 0 },
+            .size = total_bytes,
+        });
+        
+        off = 0;
+        for(_Render_Sokol_Tex_Upload *u = _render_sokol_state->tex_upload_first; u != NULL; u = u->next)
+        {
+            if(u->image.id == SG_INVALID_ID) continue;
+            sg_copy_buffer_to_image(&(sg_copy_buffer_to_image_desc){
+                .src = {
+                    .buffer = sb->buf,
+                    .offset = off,
+                    .bytes_per_row = u->bytes_per_row,
+                    .bytes_per_slice = (int)u->byte_count,
+                },
+                .dst = {
+                    .image = u->image,
+                    .mip_level = 0,
+                    .x = u->dst_x,
+                    .y = u->dst_y,
+                    .slice = 0,
+                },
+                .size = {
+                    .width = u->width,
+                    .height = u->height,
+                    .num_slices = 1,
+                },
+            });
+            off += AlignPow2(u->byte_count, 16);
+        }
+        arena_scratch_end(tmp);
+    }
+    
+    _render_sokol_state->tex_upload_first = NULL;
+    _render_sokol_state->tex_upload_last  = NULL;
+    arena_clear(_render_sokol_state->staging_arena);
 }
 
 internal void render_fill_tex2d_region(Render_Handle texture, Rng2_I32 subrect, void *data)
@@ -735,51 +854,19 @@ internal void render_fill_tex2d_region(Render_Handle texture, Rng2_I32 subrect, 
     size_t bytes_per_row = (size_t)rect_size.x * bpp;
     size_t total_bytes = bytes_per_row * (size_t)rect_size.y;
     
-    // ak: grow staging buffer if needed
-    if(total_bytes > _render_sokol_state->staging_buf_size)
-    {
-        if(_render_sokol_state->staging_buf.id != SG_INVALID_ID)
-        {
-            sg_destroy_buffer(_render_sokol_state->staging_buf);
-        }
-        size_t ns = (total_bytes + MB(1) - 1) & ~(size_t)(MB(1) - 1);
-        _render_sokol_state->staging_buf_size = ns;
-        _render_sokol_state->staging_buf = sg_make_buffer(&(sg_buffer_desc){
-            .size = ns,
-            .usage = {
-                .staging_buffer  = true,
-                .write_transient = true,
-                .copy_src        = true,
-            },
-            .label = "tex_staging",
-        });
-    }
-    
-    sg_write_buffer_transient(&(sg_write_buffer_desc){
-        .src = { .data = (sg_range){ .ptr = data, .size = total_bytes } },
-        .dst = { .buffer = _render_sokol_state->staging_buf, .offset = 0 },
-        .size = total_bytes,
-    });
-    
-    sg_copy_buffer_to_image(&(sg_copy_buffer_to_image_desc){
-        .src = {
-            .buffer = _render_sokol_state->staging_buf,
-            .offset = 0,
-            .bytes_per_row = (int)bytes_per_row,
-            .bytes_per_slice = (int)total_bytes,
-        },
-        .dst = {
-            .image = tex->image,
-            .mip_level = 0,
-            .x = subrect.x0,
-            .y = subrect.y0,
-            .slice = 0,
-        },
-        .size = {
-            .width = rect_size.x,
-            .height = rect_size.y,
-            .num_slices = 1,
-        },
-    });
+    // ak: copy pixel data into staging arena and defer upload until flush
+    // so multiple updates in a frame share a single sg_write_buffer_transient
+    // before any sg_copy_buffer_to_image reads from the staging buffer
+    _Render_Sokol_Tex_Upload *u = arena_push(_render_sokol_state->staging_arena, _Render_Sokol_Tex_Upload, 1);
+    u->image         = tex->image;
+    u->data          = arena_push(_render_sokol_state->staging_arena, uint8_t, total_bytes);
+    u->byte_count    = total_bytes;
+    u->bytes_per_row = (int)bytes_per_row;
+    u->dst_x         = subrect.x0;
+    u->dst_y         = subrect.y0;
+    u->width         = rect_size.x;
+    u->height        = rect_size.y;
+    mem_copy(u->data, data, total_bytes);
+    SLLQueuePush(_render_sokol_state->tex_upload_first, _render_sokol_state->tex_upload_last, u);
 }
 
