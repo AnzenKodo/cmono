@@ -327,22 +327,22 @@ internal NO_ASAN Font_Raster_Result font_raster(Arena *arena, Font_Handle handle
     return result;
 }
 
-internal Font_Handle font_font_open_from_static_data(U8Array *data_ptr)
+internal Font_Handle font_font_open_from_static_data(U8Array data_ptr)
 {
     Arena *arena = arena_alloc();
     _Font_Provider_Font *font = arena_push(arena, _Font_Provider_Font, 1);
     font->arena     = arena;
-    font->file_data = *data_ptr;
+    font->file_data = data_ptr;
     
-    int offset = stbtt_GetFontOffsetForIndex(data_ptr->v, 0);
+    int offset = stbtt_GetFontOffsetForIndex(data_ptr.v, 0);
     if(offset < 0) { offset = 0; }
-    if(!stbtt_InitFont(&font->info, data_ptr->v, offset))
+    if(!stbtt_InitFont(&font->info, data_ptr.v, offset))
     {
         arena_free(arena);
         return font_handle_zero();
     }
     
-    font->kb_font = kbts_FontFromMemory(data_ptr->v, data_ptr->length, 0, _font_stb_kbts_allocator, arena);
+    font->kb_font = kbts_FontFromMemory(data_ptr.v, data_ptr.length, 0, _font_stb_kbts_allocator, arena);
     if(!kbts_FontIsValid(&font->kb_font))
     {
         arena_free(arena);
@@ -452,7 +452,7 @@ internal Font_Tag font_tag_from_path(Str8 path)
     return result;
 }
 
-internal Font_Tag font_tag_from_static_data(U8Array *data_ptr)
+internal Font_Tag font_tag_from_static_data(U8Array data_ptr)
 {
     // ak: produce tag hash of ptr
     Font_Tag result = STRUCT_ZERO;
