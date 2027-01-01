@@ -321,28 +321,6 @@ global const uint64_t bit64 = (1ull<<63);
 // ak: Image
 //=============================================================================
 
-typedef enum Img_Format
-{
-    Img_Format_R8,
-    Img_Format_RG8,
-    Img_Format_RGBA8,
-    Img_Format_BGRA8,
-    Img_Format_R16,
-    Img_Format_RGBA16,
-    Img_Format_R32,
-    Img_Format_RG32,
-    Img_Format_RGBA32,
-} Img_Format;
-
-typedef struct Img Img;
-struct Img
-{
-    void *pixels;
-    unsigned int width;
-    unsigned int height;
-    Img_Format format;
-};
-
 typedef enum Corner
 {
     Corner_Invalid = -1,
