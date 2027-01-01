@@ -2,10 +2,17 @@
 echo "# Running Script ============================================================ #"
 mkdir -p build || exit 1
 
-if command -v zig >/dev/null 2>&1; then
-    CC="zig cc -DCONTEXT_TOOLCHAIN_ZIG=1"
+if [ "$BUILD_GITHUB_ACTION" = "true" ]; then
+    if command -v zig >/dev/null 2>&1; then
+        CC="zig cc -DCONTEXT_TOOLCHAIN_ZIG=1"
+    else
+        echo "[ERROR] BUILD: BUILD_GITHUB_ACTION is true, but zig was not found" >&2
+        exit 1
+    fi
 elif command -v clang >/dev/null 2>&1; then
     CC="clang"
+elif command -v zig >/dev/null 2>&1; then
+    CC="zig cc -DCONTEXT_TOOLCHAIN_ZIG=1"
 elif command -v gcc >/dev/null 2>&1; then
     CC="gcc"
 else
@@ -80,8 +87,8 @@ struct Build_Info
 // ak: Functions
 //=============================================================================
 
-internal uint64_t build_run_list(Str8_List cmd_list);
-internal uint64_t build_run_string(Str8 cmd);
+internal int64_t build_run_list(Str8_List cmd_list);
+internal int64_t build_run_string(Str8 cmd);
 internal Str8 build_path(Build_Info *info);
 internal Str8 build_version_from_type(Build_Type type, Arena *arena);
 internal void build_log_tracef(Log_Level level, const char *format, ...);
@@ -318,7 +325,7 @@ internal void build_compile(Build_Info *info)
 
 // ak: Build run functions ====================================================
 
-internal uint64_t build_run_program(Build_Info *info)
+internal int64_t build_run_program(Build_Info *info)
 {
     fmt_println(str8("# Running ------------------------------------------------------------------- #"));
     Str8_List list = STRUCT_ZERO;
@@ -336,9 +343,9 @@ internal uint64_t build_run_program(Build_Info *info)
 
 // ak: Program Specific Compile Functions ======================================
 
-internal uint64_t build_compile_miniaudio(Build_Info *info)
+internal int64_t build_compile_miniaudio(Build_Info *info)
 {
-    uint64_t result = 0;
+    int64_t result = 0;
     
     // ak: create build
     Str8 path = build_path(info);
@@ -371,9 +378,9 @@ internal uint64_t build_compile_miniaudio(Build_Info *info)
     return result;
 }
 
-internal uint64_t build_compile_run_metadesk(void)
+internal int64_t build_compile_run_metadesk(void)
 {
-    uint64_t result = 0;
+    int64_t result = 0;
     Arena_Temp scratch = arena_scratch_begin(NULL, 0);
     
     Build_Info info = STRUCT_ZERO;
@@ -395,12 +402,12 @@ internal uint64_t build_compile_run_metadesk(void)
     return result;
 }
 
-internal uint64_t build_compile_program(Build_Info *info, Build_Info *ma_info)
+internal int64_t build_compile_program(Build_Info *info, Build_Info *ma_info)
 {
     Arena_Temp scratch = arena_scratch_begin(NULL, 0);
     Arena *orig_arena = info->arena;
     fmt_println(str8("# Compiling Program --------------------------------------------------------- #"));
-    uint64_t result = 0;
+    int64_t result = 0;
     info->arena = scratch.arena;
     info->cmd = StructZeroType(Str8_List);
     build_compile(info);
@@ -478,7 +485,7 @@ internal int64_t base_main(void)
     bool run_program = false;
     bool only_run_program = false;
     bool gen_meta_program = false;
-    uint64_t exit_code = 0;
+    int64_t exit_code = 0;
     
     Str8 cmd_arg = STRUCT_ZERO;
     Str8 config_arg = STRUCT_ZERO;
@@ -695,18 +702,18 @@ internal int64_t base_main(void)
 
 // ak: Build functions ========================================================
 
-internal uint64_t build_run_list(Str8_List cmd_list)
+internal int64_t build_run_list(Str8_List cmd_list)
 {
-    Arena_Temp scratch = arena_scratch_begin(NULL, 0);
-    Str8 cmd = str8_list_join(scratch.arena, &cmd_list, 0);
-    uint64_t exit_code = build_run_string(cmd);
+    const Arena_Temp scratch = arena_scratch_begin(NULL, 0);
+    const Str8 cmd = str8_list_join(scratch.arena, &cmd_list, 0);
+    const int64_t exit_code = build_run_string(cmd);
     arena_scratch_end(scratch);
     return exit_code;
 }
 
-internal uint64_t build_run_string(Str8 cmd)
+internal int64_t build_run_string(Str8 cmd)
 {
-    uint64_t exit_code = 0;
+    int64_t exit_code = 0;
     Arena_Temp scratch = arena_scratch_begin(NULL, 0);
     
     fmt_printf("COMMAND: %s8\n", cmd);

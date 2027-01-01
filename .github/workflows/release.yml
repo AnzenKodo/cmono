@@ -17,6 +17,9 @@ on:
 permissions:
   contents: write
 
+env:
+  BUILD_GITHUB_ACTION: "true"
+
 jobs:
   build-and-release:
     runs-on: ubuntu-latest
