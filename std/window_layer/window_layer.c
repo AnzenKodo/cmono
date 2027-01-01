@@ -64,6 +64,7 @@ internal _Wl_Window *_wl_rgfw_window_from_rgfw(RGFW_window *window);
 internal Wl_Key _wl_rgfw_key_from_rgfw(RGFW_key key, bool *is_right_sided);
 internal Wl_Modifiers _wl_rgfw_modifiers_from_rgfw(RGFW_keymod mod);
 internal RGFW_mouseIcon _wl_rgfw_mouse_icon_from_cursor(Wl_Cursor cursor);
+internal enum RGFW_format_enum _wl_rgfw_format_from_img_format(Img_Format format);
 
 // ak: Function Implementation
 //=============================================================================
@@ -247,6 +248,21 @@ internal RGFW_mouseIcon _wl_rgfw_mouse_icon_from_cursor(Wl_Cursor cursor)
     }
 }
 
+
+internal enum RGFW_format_enum _wl_rgfw_format_from_img_format(Img_Format format)
+{
+    enum RGFW_format_enum result = RGFW_formatRGBA8;
+    switch (format)
+    {
+        case Img_Format_RGB8:  result = RGFW_formatRGB8;  break;
+        case Img_Format_BGR8:  result = RGFW_formatBGR8;  break;
+        case Img_Format_RGBA8: result = RGFW_formatRGBA8; break;
+        case Img_Format_BGRA8: result = RGFW_formatBGRA8; break;
+        default: LogTrace(Warn, str8("WINDOW_LAYER: Img_Format is not supported RGFW_format. Using RGFW_formatRGBA8 as default."));
+    }
+    return result;
+}
+
 internal inline bool wl_window_match(Wl_Window a, Wl_Window b)
 {
     return a.id[0] == b.id[0];
@@ -383,12 +399,12 @@ internal bool wl_should_exit(void)
 
 //- ak: Window Event ==========================================================
 
-internal void wl_update_events(void)
+internal void wl_events_update(void)
 {
     RGFW_pollEvents();
 }
 
-internal Wl_Event_List wl_get_events(Arena *arena, bool wait)
+internal Wl_Event_List wl_events_get(Arena *arena, bool wait)
 {
     Wl_Event_List events = STRUCT_ZERO;
     
@@ -626,3 +642,13 @@ internal void wl_window_set_fullscreen(Wl_Window window, bool fullscreen)
     }
 }
 
+internal void wl_window_set_icon(Wl_Window window, Img img)
+{
+    if (wl_window_is_zero(window)) { return; }
+    if (img.pixels == NULL || img.width == 0 || img.height == 0) { return; }
+    _Wl_Window *_window = HandleUnpack(_Wl_Window, window);
+    if (_window == NULL || _window->rgfw_window == NULL) { return; }
+    
+    enum RGFW_format_enum format = _wl_rgfw_format_from_img_format(img.format);
+    RGFW_window_setIcon(_window->rgfw_window, img.pixels, img.width, img.height, format);
+}

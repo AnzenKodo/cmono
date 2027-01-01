@@ -266,10 +266,10 @@ internal void ui_build_begin(UI_State *state, Wl_Window window)
     UI_InitStacks(ui_state);
     
     // ak: build root
-    uint32_t width = wl_window_width_get(window);
-    uint32_t height = wl_window_height_get(window);
-    ui_pref_width_next_set(ui_px((float)width, 1.f));
-    ui_pref_height_next_set(ui_px((float)height, 1.f));
+    Rng2_F32 window_rect = wl_rect_from_window(window);
+    Vec2_F32 window_size = dim_rng2(window_rect);
+    ui_pref_width_next_set(ui_px((float)window_size.x, 1.f));
+    ui_pref_height_next_set(ui_px((float)window_size.y, 1.f));
     ui_child_axis_next_set(Axis_2d_Y);
     UI_Box *root = ui_box_build_from_stringf(UI_Box_Flag_DrawBackground, "window_root_###%I64x", 324);
     ui_parent_push(root);

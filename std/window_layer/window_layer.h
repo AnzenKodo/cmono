@@ -269,8 +269,8 @@ internal bool wl_should_exit(void);
 
 //- ak: Window Event ==========================================================
 
-internal void wl_update_events(void);
-internal Wl_Event_List wl_get_events(Arena *arena, bool wait);
+internal void wl_events_update(void);
+internal Wl_Event_List wl_events_get(Arena *arena, bool wait);
 internal void wl_set_fps(uint64_t fps);
 
 //- ak: Window Property =======================================================
@@ -282,5 +282,6 @@ internal void wl_window_pos_set(Wl_Window window, size_t x, size_t y);
 internal void wl_window_border_set(Wl_Window window, bool enable);
 internal bool wl_window_is_fullscreen(Wl_Window window);
 internal void wl_window_set_fullscreen(Wl_Window window, bool fullscreen);
+internal void wl_window_set_icon(Wl_Window window, Img img);
 
 #endif // WINDOW_LAYER_CORE_H
