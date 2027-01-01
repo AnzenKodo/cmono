@@ -269,6 +269,8 @@ internal void mdg_msg_list_push(MDG_Msg_List *msgs, MDG_Msg *msg, Arena *arena);
 
 internal Str8 mdg_c_string_literal_from_multiline_string(Str8 string, Arena *arena);
 internal Str8 mdg_c_array_literal_contents_from_string(Str8 string, size_t wrap_size, Arena *arena);
+internal Str8 mdg_c_array_literal_contents_from_u8array(U8Array string, size_t wrap_size, Arena *arena);
+internal Str8 mdg_c_variable_from_filename(Str8 path, Arena *arena);
 
 //~ ak: Map Functions =========================================================
 
@@ -302,93 +304,5 @@ internal MDG_Layer *mdg_layer_from_key(MDG_State *state, Str8 key, Arena *arena)
 //~ ak: Main Output Path Functions ============================================
 
 internal MDG_State *mdg_state_init(size_t count, Arena *arena);
-
-//~ ak: Globals
-//=============================================================================
-
-PragmaNoWarnMissingFieldInitPush()
-
-read_only global MDG_Str_Expr mdg_str_expr_nil = {
-    &mdg_str_expr_nil,
-    &mdg_str_expr_nil,
-    &mdg_str_expr_nil
-};
-
-PragmaPop()
-
-read_only global Str8 mdg_str_expr_op_symbol_string_table[MDG_Str_Expr_Op_COUNT] =
-{
-    str8(""),
-    str8("."),  // MDG_Str_Expr_Op_Dot
-    str8("->"), // MDG_Str_Expr_Op_ExpandIfTrue
-    str8(".."), // MDG_Str_Expr_Op_Concat
-    str8("=>"), // MDG_Str_Expr_Op_BumpToColumn
-    str8("+"),  // MDG_Str_Expr_Op_Add
-    str8("-"),  // MDG_Str_Expr_Op_Subtract
-    str8("*"),  // MDG_Str_Expr_Op_Multiply
-    str8("/"),  // MDG_Str_Expr_Op_Divide
-    str8("%"),  // MDG_Str_Expr_Op_Modulo
-    str8("<<"), // MDG_Str_Expr_Op_LeftShift
-    str8(">>"), // MDG_Str_Expr_Op_RightShift
-    str8("&"),  // MDG_Str_Expr_Op_BitwiseAnd
-    str8("|"),  // MDG_Str_Expr_Op_BitwiseOr
-    str8("^"),  // MDG_Str_Expr_Op_BitwiseXor
-    str8("~"),  // MDG_Str_Expr_Op_BitwiseNegate
-    str8("&&"), // MDG_Str_Expr_Op_BooleanAnd
-    str8("||"), // MDG_Str_Expr_Op_BooleanOr
-    str8("!"),  // MDG_Str_Expr_Op_BooleanNot
-    str8("=="), // MDG_Str_Expr_Op_Equals
-    str8("!="), // MDG_Str_Expr_Op_DoesNotEqual
-};
-
-read_only global MDG_Str_Expr_Op_Kind mdg_str_expr_op_kind_table[MDG_Str_Expr_Op_COUNT] =
-{
-    MDG_Str_Expr_Op_Kind_Null,
-    MDG_Str_Expr_Op_Kind_Binary, // MDG_Str_Expr_Op_Dot
-    MDG_Str_Expr_Op_Kind_Binary, // MDG_Str_Expr_Op_ExpandIfTrue
-    MDG_Str_Expr_Op_Kind_Binary, // MDG_Str_Expr_Op_Concat
-    MDG_Str_Expr_Op_Kind_Prefix, // MDG_Str_Expr_Op_BumpToColumn
-    MDG_Str_Expr_Op_Kind_Binary, // MDG_Str_Expr_Op_Add
-    MDG_Str_Expr_Op_Kind_Binary, // MDG_Str_Expr_Op_Subtract
-    MDG_Str_Expr_Op_Kind_Binary, // MDG_Str_Expr_Op_Multiply
-    MDG_Str_Expr_Op_Kind_Binary, // MDG_Str_Expr_Op_Divide
-    MDG_Str_Expr_Op_Kind_Binary, // MDG_Str_Expr_Op_Modulo
-    MDG_Str_Expr_Op_Kind_Binary, // MDG_Str_Expr_Op_LeftShift
-    MDG_Str_Expr_Op_Kind_Binary, // MDG_Str_Expr_Op_RightShift
-    MDG_Str_Expr_Op_Kind_Binary, // MDG_Str_Expr_Op_BitwiseAnd
-    MDG_Str_Expr_Op_Kind_Binary, // MDG_Str_Expr_Op_BitwiseOr
-    MDG_Str_Expr_Op_Kind_Binary, // MDG_Str_Expr_Op_BitwiseXor
-    MDG_Str_Expr_Op_Kind_Prefix, // MDG_Str_Expr_Op_BitwiseNegate
-    MDG_Str_Expr_Op_Kind_Binary, // MDG_Str_Expr_Op_BooleanAnd
-    MDG_Str_Expr_Op_Kind_Binary, // MDG_Str_Expr_Op_BooleanOr
-    MDG_Str_Expr_Op_Kind_Prefix, // MDG_Str_Expr_Op_BooleanNot
-    MDG_Str_Expr_Op_Kind_Binary, // MDG_Str_Expr_Op_Equals
-    MDG_Str_Expr_Op_Kind_Binary, // MDG_Str_Expr_Op_DoesNotEqual
-};
-
-read_only global int8_t mdg_str_expr_op_precedence_table[MDG_Str_Expr_Op_COUNT] =
-{
-    0,
-    20, // MDG_Str_Expr_Op_Dot
-    1,  // MDG_Str_Expr_Op_ExpandIfTrue
-    2,  // MDG_Str_Expr_Op_Concat
-    12, // MDG_Str_Expr_Op_BumpToColumn
-    5,  // MDG_Str_Expr_Op_Add
-    5,  // MDG_Str_Expr_Op_Subtract
-    6,  // MDG_Str_Expr_Op_Multiply
-    6,  // MDG_Str_Expr_Op_Divide
-    6,  // MDG_Str_Expr_Op_Modulo
-    7,  // MDG_Str_Expr_Op_LeftShift
-    7,  // MDG_Str_Expr_Op_RightShift
-    8,  // MDG_Str_Expr_Op_BitwiseAnd
-    10, // MDG_Str_Expr_Op_BitwiseOr
-    9,  // MDG_Str_Expr_Op_BitwiseXor
-    11, // MDG_Str_Expr_Op_BitwiseNegate
-    3,  // MDG_Str_Expr_Op_BooleanAnd
-    3,  // MDG_Str_Expr_Op_BooleanOr
-    11, // MDG_Str_Expr_Op_BooleanNot
-    4,  // MDG_Str_Expr_Op_Equals
-    4,  // MDG_Str_Expr_Op_DoesNotEqual
-};
 
 #endif // METADESK_GEN_H

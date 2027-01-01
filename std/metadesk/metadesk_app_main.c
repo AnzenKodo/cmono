@@ -7,21 +7,38 @@
 #include "./metadesk.h"
 #include "./metadesk_gen.h"
 #include "./metadesk_app.h"
+#include "../image/image.h"
 
 //- ak: implementation
 #include "../base/base_include.c"
 #include "../os/os_include.c"
 #include "./metadesk.c"
 #include "./metadesk_gen.c"
+#include "../image/image.c"
 
-internal void print_help_message(void)
+internal bool mdg_dir_ensure(Str8 path)
 {
-    fmt_println("DESCRIPTION:");
-    fmt_println("    "MDA_NAME" - "MDA_DESCRIPTION);
-    fmt_println("USAGE:");
-    fmt_printfln("   "MDA_CMD_NAME" [OPTIONS] [PATHS...]");
-    fmt_println("OPTIONS:");
-    flags_print_help();
+    while (path.length > 1 && (path.cstr[path.length - 1] == '/' || path.cstr[path.length - 1] == '\\'))
+    {
+        path.length -= 1;
+    }
+    if (path.length == 0)
+    {
+        return false;
+    }
+    if (fs_dir_exists(path))
+    {
+        return true;
+    }
+    Str8 parent = str8_chop_last_slash(path);
+    if (parent.length > 0 && parent.length < path.length)
+    {
+        if (!mdg_dir_ensure(parent))
+        {
+            return false;
+        }
+    }
+    return fs_dir_make(path) || fs_dir_exists(path);
 }
 
 internal Str8 src_path_from_file_path(Str8 file_path, Str8_Array src_paths)
@@ -47,7 +64,7 @@ internal Str8 src_path_from_file_path(Str8 file_path, Str8_Array src_paths)
     return result;
 }
 
-internal int32_t base_main(void)
+internal int64_t base_main(void)
 {
     Arena *arena = arena_alloc();
     Str8_Array src_paths = STRUCT_ZERO;
@@ -68,17 +85,19 @@ internal int32_t base_main(void)
     Flags_Arg *arg = flags_arg_str_arr(&src_paths, &src_paths);
     flags_make_arg_required(arg);
     
-    Str8_Array *args = term_args_get();
+    Str8_Array *args = process_args_get();
+    Str8 desc = str8("MetaDesk: metaprogramming metaprogramming generator for mdesk files.");
+    Str8 usage = str8("[OPTION] <PATH>");
     if (!flags_parse(args))
     {
         flags_print_error();
-        fmt_print("\n");
-        print_help_message();
+        fmt_print(str8("\n"));
+        flags_print_help(desc, usage);
         return 1;
     }
     if (help)
     {
-        print_help_message();
+        flags_print_help(desc, usage);
         return 0;
     }
     
@@ -94,16 +113,18 @@ internal int32_t base_main(void)
     Str8 ext_name = str8("mdesk");
     MDG_Msg_List msgs = STRUCT_ZERO;
     MDG_State *state = mdg_state_init(256, arena);
-    Log_Context log = log_init();
+    Log *log = log_alloc();
+    log_trace_level_set(log, Log_Level_Info);
+    Str8 info_prefix = log_level_string_get(Log_Level_Info);
     
     //- ak: collect file paths ================================================
     Str8_List file_paths = STRUCT_ZERO;
-    log_infof(&log, "Searching ");
+    fmt_printf("%-*s Searching ", str8_varg(info_prefix));
     for (size_t i = 0; i < src_paths.length; i += 1)
     {
         fmt_printf("'%s8' ", src_paths.v[i]);
     }
-    fmt_print("...");
+    fmt_print(str8("..."));
     {
         typedef struct Dir Dir;
         struct Dir
@@ -125,7 +146,7 @@ internal int32_t base_main(void)
             for (Fs_Info info = STRUCT_ZERO; fs_walk_next(arena, walk, &info);)
             {
                 Str8 file_path = str8f(arena, "%.*s/%.*s", str8_varg(dir->src_path), str8_varg(info.name));
-                if (info.props.flags & Fs_Property_Flag_IsFolder)
+                if (info.props.flags & Fs_File_Property_Flag_IsFolder)
                 {
                     Dir *next_dir = arena_push(arena, Dir, 1);
                     SLLQueuePush(first_dir, last_dir, next_dir);
@@ -139,10 +160,10 @@ internal int32_t base_main(void)
             fs_walk_end(walk);
         }
     }
-    fmt_fprintfln(log.file, " %zu directory found", file_paths.length);
+    fmt_printfln(" %zu directory found", file_paths.length);
     
     //- ak: parse all metatable files =========================================
-    log_info(&log, "Parsing metatable...");
+    fmt_printf("%-*s Parsing metatable...", str8_varg(info_prefix));
     MDG_ParsedFile_List parses = STRUCT_ZERO;
     {
         for (Str8_Node *node = file_paths.first; node != NULL; node = node->next)
@@ -151,11 +172,11 @@ internal int32_t base_main(void)
             Str8 file_ext = str8_skip_last_dot(file_path);
             if (str8_match(file_ext, ext_name, 0))
             {
-                Str8 source = str8_from_u8array(fs_file_path_read_full(file_path, arena));
+                Str8 source = str8_from_u8array(fs_read_data_from_file_path(file_path, arena));
                 MD_Parse parse = md_parse_from_string(source, file_path, arena);
                 for (MD_Msg *m = parse.msgs.first; m != NULL; m = m->next)
                 {
-                    Log_Level msg_level = Log_Level_None;
+                    Log_Level msg_level = Log_Level_Trace;
                     switch (m->level)
                     {
                         case MD_Msg_Level_None:  {}break;
@@ -175,13 +196,13 @@ internal int32_t base_main(void)
             }
         }
     }
-    fmt_fprintfln(log.file, " %zu .%.*s files parsed", parses.count, str8_varg(ext_name));
+    fmt_printfln(" %zu .%.*s files parsed", parses.count, str8_varg(ext_name));
     
     //- ak: gather tables =====================================================
     MDG_Map table_grid_map = mdg_map_push(1024, arena);
     MDG_Map table_col_map = mdg_map_push(1024, arena);
     size_t table_count = 0;
-    log_info(&log, "Gathering tables...");
+    fmt_printf("%-*s Gathering tables...", str8_varg(info_prefix));
     {
         for (MDG_ParsedFile_Node *node = parses.first; node != NULL; node = node->next)
         {
@@ -202,7 +223,7 @@ internal int32_t base_main(void)
             }
         }
     }
-    fmt_fprintfln(log.file, " %zu tables found", table_count);
+    fmt_printfln(" %zu tables found", table_count);
     
     //- ak: gather layer options ==============================================
     for (MDG_ParsedFile_Node *node = parses.first; node != NULL; node = node->next)
@@ -479,43 +500,54 @@ internal int32_t base_main(void)
         Str8 src_path = src_path_from_file_path(file->string, src_paths);
         for (MD_Node *md_node = file->first; !md_node_is_nil(md_node); md_node = md_node->next)
         {
+            Str8 layer_key = mdg_layer_key_from_path(file->string, src_path, arena);
+            MDG_Layer *layer = mdg_layer_from_key(state, layer_key, arena);
+            Str8 variable_name = md_node->string;
+            Str8 data_path = md_node->first->string;
+            if (md_node->flags & MD_Node_Flag_StringDoubleQuote)
+            {
+                variable_name = mdg_c_variable_from_filename(md_node->string, arena);
+                data_path = md_node->string;
+            }
+            
             if (md_node_has_tag(md_node, str8("embed_string"), 0))
             {
-                Str8 layer_key = mdg_layer_key_from_path(file->string, src_path, arena);
-                MDG_Layer *layer = mdg_layer_from_key(state, layer_key, arena);
                 Str8 embed_string = mdg_c_string_literal_from_multiline_string(md_node->first->string, arena);
-                str8_list_pushf(arena, &layer->h_tables,
-                    "read_only global Str8 %.*s =\nstr8_comp(\n", str8_varg(md_node->string));
+                str8_list_pushf(arena, &layer->h_tables, "read_only global Str8 %s8 =\nstr8_comp(\n", md_node->string);
                 str8_list_push (arena, &layer->h_tables, embed_string);
                 str8_list_pushf(arena, &layer->h_tables, ");\n\n");
             }
             else if (md_node_has_tag(md_node, str8("embed_file"), 0))
             {
-                Str8 layer_key = mdg_layer_key_from_path(file->string, src_path, arena);
-                MDG_Layer *layer = mdg_layer_from_key(state, layer_key, arena);
-                Str8 string = str8_from_u8array(fs_file_path_read_full(md_node->first->string, arena));
-                Str8 embed_string = mdg_c_array_literal_contents_from_string(string, wrap_size, arena);
+                U8Array array = fs_read_data_from_file_path(data_path, arena);
+                Str8 embed_string = mdg_c_array_literal_contents_from_u8array(array, wrap_size, arena);
                 str8_list_pushf(arena, &layer->h_tables,
-                    "read_only global uint8_t %.*s__data[] =\n{\n", str8_varg(md_node->string));
+                    "read_only global uint8_t %s8__file__data[] =\n{\n", variable_name);
                 str8_list_push (arena, &layer->h_tables, embed_string);
                 str8_list_pushf(arena, &layer->h_tables, "};\n\n");
-                str8_list_pushf(arena, &layer->h_tables,
-                    "read_only global U8Array %.*s = {%.*s__data, sizeof(%.*s__data), sizeof(%.*s__data)};\n",
-                    str8_varg(md_node->string), str8_varg(md_node->string), str8_varg(md_node->string), str8_varg(md_node->string));
+                str8_list_pushf(arena, &layer->h_tables, "read_only global U8Array %s8__file = {%s8__file__data, sizeof(%s8__file__data), sizeof(%s8__file__data)};\n\n", variable_name, variable_name, variable_name, variable_name);
             }
-            if (md_node_has_tag(md_node, str8("embed_audio"), 0))
+            else if (md_node_has_tag(md_node, str8("embed_img"), 0))
             {
-                Str8 layer_key = mdg_layer_key_from_path(file->string, src_path, arena);
-                MDG_Layer *layer = mdg_layer_from_key(state, layer_key, arena);
-                Str8 embed_string = audio_file_export_to_str8(md_node->first->string, md_node->string, wrap_size, arena);
-                str8_list_push(arena, &layer->h_tables, embed_string);
-                str8_list_pushf(arena, &layer->h_tables, "\n");
+                Img image = img_load(data_path, arena);
+                U8Array array = u8array_from_img(image);
+                Str8 embed_string = mdg_c_array_literal_contents_from_u8array(array, wrap_size, arena);
+                str8_list_pushf(arena, &layer->h_tables, "read_only global uint8_t %s8__img__data[] =\n{\n", variable_name);
+                str8_list_push (arena, &layer->h_tables, embed_string);
+                str8_list_pushf(arena, &layer->h_tables, "};\n\n");
+                str8_list_pushf(arena, &layer->h_tables, "read_only global Img %s8__img = { %s8__img__data, %zu, %zu, (Img_Format)%d };\n\n", variable_name, variable_name, image.width, image.height, image.format);
+            }
+            else if (md_node_has_tag(md_node, str8("embed_audio"), 0))
+            {
+                Txt_Pt pt = STRUCT_ZERO;
+                MDG_Msg dst_m = {Log_Level_Warn, pt, file->string, str8("@embed_audio is disabled (std/audio is not linked)")};
+                mdg_msg_list_push(&msgs, &dst_m, arena);
             }
         }
     }
     
     //- ak: write all layer output files ======================================
-    log_infoln(&log, "Generating layer code:");
+    log_trace(log, Log_Level_Info, FILE_PATH, LINE_NUMBER, str8("Generating layer code:"));
     for (size_t slot_idx = 0; slot_idx < state->slots_count; slot_idx += 1)
     {
         MDG_Layer_Slot *slot = &state->slots[slot_idx];
@@ -534,7 +566,7 @@ internal int32_t base_main(void)
                 Str8 gen_folder = defulat_gen_dirname;
                 layer_generated_folder = str8f(arena, "%.*s/%.*s/%.*s", str8_varg(root_src_path), str8_varg(layer->key), str8_varg(gen_folder));
             }
-            if (fs_dir_ensure(layer_generated_folder))
+            if (mdg_dir_ensure(layer_generated_folder))
             {
                 Str8_List layer_key_parts = str8_split_path(arena, layer->key);
                 Str_Join join = STRUCT_ZERO;
@@ -552,7 +584,7 @@ internal int32_t base_main(void)
                     c_path = str8f(arena, "%.*s/%.*s", str8_varg(layer_generated_folder), str8_varg(str8_skip_last_slash(layer->c_name_override)));
                 }
                 {
-                    Fs_File h_file = fs_file_open(h_path, Fs_File_Access_Flag_Write);
+                    Fs_File h_file = fs_file_open(h_path, Fs_Access_Flag_Write);
                     if (layer->h_header.first == NULL)
                     {
                         fmt_fprintfln(h_file, "//- GENERATED CODE\n");
@@ -561,23 +593,23 @@ internal int32_t base_main(void)
                     }
                     else for (Str8_Node *n = layer->h_header.first; n != NULL; n = n->next)
                     {
-                        fs_file_write_append(h_file, n->str.cstr, n->str.size);
+                        fmt_fprint(h_file, n->str);
                     }
                     for (Str8_Node *n = layer->enums.first; n != NULL; n = n->next)
                     {
-                        fs_file_write_append(h_file, n->str.cstr, n->str.size);
+                        fmt_fprint(h_file, n->str);
                     }
                     for (Str8_Node *n = layer->structs.first; n != NULL; n = n->next)
                     {
-                        fs_file_write_append(h_file, n->str.cstr, n->str.size);
+                        fmt_fprint(h_file, n->str);
                     }
                     for (Str8_Node *n = layer->h_catchall.first; n != NULL; n = n->next)
                     {
-                        fs_file_write_append(h_file, n->str.cstr, n->str.size);
+                        fmt_fprint(h_file, n->str);
                     }
                     for (Str8_Node *n = layer->h_functions.first; n != NULL; n = n->next)
                     {
-                        fs_file_write_append(h_file, n->str.cstr, n->str.size);
+                        fmt_fprint(h_file, n->str);
                     }
                     if (layer->h_tables.first != NULL)
                     {
@@ -587,7 +619,7 @@ internal int32_t base_main(void)
                         }
                         for (Str8_Node *n = layer->h_tables.first; n != NULL; n = n->next)
                         {
-                            fs_file_write_append(h_file, n->str.cstr, n->str.size);
+                            fmt_fprint(h_file, n->str);
                         }
                         fmt_fprintf(h_file, "\n");
                         if (!layer->is_library)
@@ -601,23 +633,23 @@ internal int32_t base_main(void)
                     }
                     else for (Str8_Node *n = layer->h_footer.first; n != NULL; n = n->next)
                     {
-                        fs_file_write_append(h_file, n->str.cstr, n->str.size);
+                        fmt_fprint(h_file, n->str);
                     }
                     fs_file_close(h_file);
                 }
                 {
-                    Fs_File c_file = fs_file_open(c_path, Fs_File_Access_Flag_Write);
+                    Fs_File c_file = fs_file_open(c_path, Fs_Access_Flag_Write);
                     if (layer->c_header.first == NULL)
                     {
                         fmt_fprintfln(c_file, "//- GENERATED CODE\n");
                     }
                     else for (Str8_Node *n = layer->c_header.first; n != NULL; n = n->next)
                     {
-                        fs_file_write_append(c_file, n->str.cstr, n->str.size);
+                        fmt_fprint(c_file, n->str);
                     }
                     for (Str8_Node *n = layer->c_catchall.first; n != NULL; n = n->next)
                     {
-                        fs_file_write_append(c_file, n->str.cstr, n->str.size);
+                        fmt_fprint(c_file, n->str);
                     }
                     if (layer->c_tables.first != NULL)
                     {
@@ -627,7 +659,7 @@ internal int32_t base_main(void)
                         }
                         for (Str8_Node *n = layer->c_tables.first; n != NULL; n = n->next)
                         {
-                            fs_file_write_append(c_file, n->str.cstr, n->str.size);
+                            fmt_fprint(c_file, n->str);
                         }
                         if (!layer->is_library)
                         {
@@ -636,33 +668,34 @@ internal int32_t base_main(void)
                     }
                     for (Str8_Node *n = layer->c_functions.first; n != NULL; n = n->next)
                     {
-                        fs_file_write_append(c_file, n->str.cstr, n->str.size);
+                        fmt_fprint(c_file, n->str);
                     }
                     if (layer->c_footer.first != NULL)
                     {
                         for (Str8_Node *n = layer->c_footer.first; n != NULL; n = n->next)
                         {
-                            fs_file_write_append(c_file, n->str.cstr, n->str.size);
+                            fmt_fprint(c_file, n->str);
                         }
                     }
                     fs_file_close(c_file);
                 }
-                log_infofln(&log, "    %.*s", str8_varg(layer->src_path));
-                log_infofln(&log, "        ├─ %.*s", str8_varg(c_path));
-                log_infofln(&log, "        └─ %.*s", str8_varg(h_path));
+                log_tracef(log, Log_Level_Info, FILE_PATH, LINE_NUMBER, "    %.*s", str8_varg(layer->src_path));
+                log_tracef(log, Log_Level_Info, FILE_PATH, LINE_NUMBER, "        ├─ %.*s", str8_varg(c_path));
+                log_tracef(log, Log_Level_Info, FILE_PATH, LINE_NUMBER, "        └─ %.*s", str8_varg(h_path));
             }
         }
     }
     
     //- ak: write out all messages to stderr ==================================
-    const char *file_info_color = log_get_file_info_color(&log);
-    const char *restart_color   = log_get_reset_color(&log);
     for (MDG_Msg_Node *node = msgs.first; node != NULL; node = node->next)
     {
         MDG_Msg *msg = &node->v;
-        fmt_eprintf("%s%.*s:%ld:%ld%s ", file_info_color, str8_varg(msg->file_path), msg->pt.line, msg->pt.column, restart_color);
-        log_print_color_level(&log, msg->level);
-        fmt_eprintf("%.*s\n", str8_varg(msg->string));
+        Str8 level_str = log_level_string_get(msg->level);
+        fmt_eprintf("%.*s:%ld:%ld %-*s %.*s\n",
+            str8_varg(msg->file_path), msg->pt.line, msg->pt.column,
+            str8_varg(level_str),
+            str8_varg(msg->string));
     }
+    log_free(log);
     return 0;
 }
