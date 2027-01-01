@@ -1,2 +1,6 @@
-@embed_file app_font: "./assets/font/ZillaSlab/ZillaSlab-Regular.ttf"
-@embed_file app_logo: "./assets/images/logo.ico"
+@embed_file "./assets/font/font.ttf"
+@embed_file "./assets/images/logo.qoi"
+@embed_file "./assets/images/uno_cards.qoi"
+@embed_file "./assets/images/uno_ui.qoi"
+@embed_file "./assets/images/uno_table.qoi"
+@embed_file "./assets/images/uno_title.qoi"
